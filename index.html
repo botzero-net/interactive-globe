@@ -1,0 +1,1138 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Interactive World Globe</title>
+<style>
+*{margin:0;padding:0;box-sizing:border-box;}
+body{background:#0a0a1a;color:#fff;font-family:'Segoe UI',system-ui,sans-serif;overflow:hidden;height:100vh;user-select:none;}
+canvas{display:block;position:absolute;top:0;left:0;width:100%;height:100%;cursor:grab;}
+canvas:active{cursor:grabbing;}
+
+#controls{
+  position:absolute;top:16px;right:16px;z-index:10;
+  background:rgba(10,10,30,0.85);border:1px solid rgba(255,255,255,0.1);
+  border-radius:12px;padding:16px;width:260px;
+  backdrop-filter:blur(10px);
+  max-height:calc(100vh - 32px);overflow-y:auto;
+}
+#controls::-webkit-scrollbar{width:4px;}
+#controls::-webkit-scrollbar-thumb{background:rgba(255,255,255,0.2);border-radius:2px;}
+
+h3{font-size:11px;text-transform:uppercase;letter-spacing:1.5px;color:rgba(255,255,255,0.4);margin:12px 0 8px;font-weight:500;}
+h3:first-child{margin-top:0;}
+
+label{display:flex;align-items:center;justify-content:space-between;font-size:13px;margin:6px 0;color:rgba(255,255,255,0.75);}
+label span{flex-shrink:0;}
+
+input[type=range]{
+  width:120px;height:4px;-webkit-appearance:none;appearance:none;
+  background:rgba(255,255,255,0.15);border-radius:2px;outline:none;
+}
+input[type=range]::-webkit-slider-thumb{
+  -webkit-appearance:none;width:14px;height:14px;border-radius:50%;
+  background:#6c63ff;cursor:pointer;border:2px solid rgba(255,255,255,0.3);
+}
+
+input[type=color]{
+  width:32px;height:24px;border:1px solid rgba(255,255,255,0.2);
+  border-radius:4px;background:transparent;cursor:pointer;padding:0;
+}
+
+.btn-row{display:flex;gap:6px;flex-wrap:wrap;margin:6px 0;}
+.btn{
+  background:rgba(255,255,255,0.08);border:1px solid rgba(255,255,255,0.15);
+  color:rgba(255,255,255,0.7);padding:5px 10px;border-radius:6px;
+  cursor:pointer;font-size:11px;transition:all 0.2s;
+}
+.btn:hover{background:rgba(255,255,255,0.15);color:#fff;}
+.btn.active{background:rgba(108,99,255,0.35);border-color:rgba(108,99,255,0.6);color:#fff;}
+
+.toggle{display:flex;align-items:center;gap:8px;font-size:13px;margin:6px 0;color:rgba(255,255,255,0.75);cursor:pointer;}
+.toggle input{display:none;}
+.toggle .sw{
+  width:34px;height:18px;background:rgba(255,255,255,0.15);border-radius:9px;
+  position:relative;transition:background 0.2s;flex-shrink:0;
+}
+.toggle .sw::after{
+  content:'';position:absolute;top:2px;left:2px;width:14px;height:14px;
+  border-radius:50%;background:#fff;transition:transform 0.2s;
+}
+.toggle input:checked+.sw{background:rgba(108,99,255,0.6);}
+.toggle input:checked+.sw::after{transform:translateX(16px);}
+
+#info{
+  position:absolute;bottom:16px;left:16px;z-index:10;font-size:12px;
+  color:rgba(255,255,255,0.35);line-height:1.6;
+}
+
+#collapse-btn{
+  position:absolute;top:16px;right:16px;z-index:11;
+  background:rgba(10,10,30,0.85);border:1px solid rgba(255,255,255,0.1);
+  color:rgba(255,255,255,0.6);width:32px;height:32px;border-radius:8px;
+  cursor:pointer;font-size:16px;display:none;backdrop-filter:blur(10px);
+}
+#collapse-btn:hover{color:#fff;}
+#controls.collapsed{display:none;}
+#controls.collapsed~#collapse-btn{display:flex;align-items:center;justify-content:center;}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+
+<div id="controls">
+  <h3>Globe Style</h3>
+  <div class="btn-row" id="style-btns">
+    <button class="btn active" data-style="0">Realistic</button>
+    <button class="btn" data-style="1">Wireframe</button>
+    <button class="btn" data-style="2">Polygonal</button>
+    <button class="btn" data-style="3">Neon</button>
+    <button class="btn" data-style="4">Topo</button>
+  </div>
+
+  <h3>Colors</h3>
+  <label><span>Ocean</span><input type="color" id="oceanColor" value="#0e3b6e"></label>
+  <label><span>Land</span><input type="color" id="landColor" value="#2d8a4e"></label>
+  <label><span>Atmosphere</span><input type="color" id="atmosColor" value="#4488ff"></label>
+  <label><span>Background</span><input type="color" id="bgColor" value="#050510"></label>
+
+  <h3>Lighting</h3>
+  <label><span>Sun Angle</span><input type="range" id="sunAngle" min="0" max="6.28" step="0.01" value="0.8"></label>
+  <label><span>Sun Height</span><input type="range" id="sunHeight" min="-1" max="1" step="0.01" value="0.5"></label>
+  <label><span>Ambient</span><input type="range" id="ambient" min="0" max="1" step="0.01" value="0.15"></label>
+  <label><span>Specular</span><input type="range" id="specular" min="0" max="2" step="0.01" value="0.8"></label>
+
+  <h3>Features</h3>
+  <label class="toggle"><input type="checkbox" id="clouds" checked><span class="sw"></span>Clouds</label>
+  <label class="toggle"><input type="checkbox" id="atmosphere" checked><span class="sw"></span>Atmosphere</label>
+  <label class="toggle"><input type="checkbox" id="stars" checked><span class="sw"></span>Stars</label>
+  <label class="toggle"><input type="checkbox" id="nightLights" checked><span class="sw"></span>City Lights</label>
+  <label class="toggle"><input type="checkbox" id="gridLines" ><span class="sw"></span>Grid Lines</label>
+  <label class="toggle"><input type="checkbox" id="bump" checked><span class="sw"></span>Terrain Bump</label>
+
+  <h3>Decorations</h3>
+  <label class="toggle"><input type="checkbox" id="rings"><span class="sw"></span>Saturn Rings</label>
+  <label class="toggle"><input type="checkbox" id="orbits"><span class="sw"></span>Orbit Trails</label>
+  <label class="toggle"><input type="checkbox" id="markers"><span class="sw"></span>Glow Markers</label>
+  <label class="toggle"><input type="checkbox" id="particles"><span class="sw"></span>Particle Field</label>
+
+  <h3>Animation</h3>
+  <label><span>Spin Speed</span><input type="range" id="spinSpeed" min="0" max="2" step="0.01" value="0.15"></label>
+  <label><span>Cloud Speed</span><input type="range" id="cloudSpeed" min="0" max="2" step="0.01" value="0.3"></label>
+  <label><span>Globe Size</span><input type="range" id="globeSize" min="0.3" max="1.5" step="0.01" value="0.85"></label>
+
+  <h3>Presets</h3>
+  <div class="btn-row" id="preset-btns">
+    <button class="btn" data-preset="earth">Earth</button>
+    <button class="btn" data-preset="alien">Alien</button>
+    <button class="btn" data-preset="ice">Ice World</button>
+    <button class="btn" data-preset="lava">Lava</button>
+    <button class="btn" data-preset="cyber">Cyber</button>
+    <button class="btn" data-preset="waterworld">Ocean</button>
+  </div>
+</div>
+<button id="collapse-btn">&#9776;</button>
+
+<div id="info">
+  Drag to rotate &middot; Scroll to zoom &middot; Right-drag to pan &middot; Middle-drag to tilt
+</div>
+
+<script>
+const canvas = document.getElementById('c');
+const gl = canvas.getContext('webgl2') || canvas.getContext('webgl');
+if (!gl) { document.body.innerHTML = '<p style="padding:2em">WebGL not supported</p>'; }
+
+// --- Camera state ---
+let rotX = 0.3, rotY = 0, panX = 0, panY = 0, zoom = 2.8;
+let autoRotY = 0;
+let dragging = false, dragBtn = 0, lastMX = 0, lastMY = 0;
+let momentum = { x: 0, y: 0 };
+
+// --- Mouse interaction ---
+canvas.addEventListener('mousedown', e => {
+  dragging = true; dragBtn = e.button;
+  lastMX = e.clientX; lastMY = e.clientY;
+  momentum.x = 0; momentum.y = 0;
+  e.preventDefault();
+});
+window.addEventListener('mousemove', e => {
+  if (!dragging) return;
+  const dx = e.clientX - lastMX, dy = e.clientY - lastMY;
+  if (dragBtn === 0) { // left: rotate
+    rotY += dx * 0.005;
+    rotX += dy * 0.005;
+    rotX = Math.max(-Math.PI/2, Math.min(Math.PI/2, rotX));
+    momentum.x = dy * 0.005;
+    momentum.y = dx * 0.005;
+  } else if (dragBtn === 2) { // right: pan
+    panX += dx * 0.003;
+    panY -= dy * 0.003;
+  } else if (dragBtn === 1) { // middle: tilt is same as rotate for simplicity
+    rotX += dy * 0.005;
+    rotX = Math.max(-Math.PI/2, Math.min(Math.PI/2, rotX));
+  }
+  lastMX = e.clientX; lastMY = e.clientY;
+});
+window.addEventListener('mouseup', () => { dragging = false; });
+canvas.addEventListener('contextmenu', e => e.preventDefault());
+canvas.addEventListener('wheel', e => {
+  zoom *= e.deltaY > 0 ? 1.08 : 0.93;
+  zoom = Math.max(1.2, Math.min(10, zoom));
+  e.preventDefault();
+}, { passive: false });
+
+// Touch support
+let lastTouches = [];
+canvas.addEventListener('touchstart', e => {
+  e.preventDefault();
+  lastTouches = Array.from(e.touches).map(t => ({ x: t.clientX, y: t.clientY }));
+});
+canvas.addEventListener('touchmove', e => {
+  e.preventDefault();
+  const touches = Array.from(e.touches).map(t => ({ x: t.clientX, y: t.clientY }));
+  if (touches.length === 1 && lastTouches.length === 1) {
+    const dx = touches[0].x - lastTouches[0].x;
+    const dy = touches[0].y - lastTouches[0].y;
+    rotY += dx * 0.005;
+    rotX += dy * 0.005;
+    rotX = Math.max(-Math.PI/2, Math.min(Math.PI/2, rotX));
+  } else if (touches.length === 2 && lastTouches.length === 2) {
+    const d1 = Math.hypot(lastTouches[1].x - lastTouches[0].x, lastTouches[1].y - lastTouches[0].y);
+    const d2 = Math.hypot(touches[1].x - touches[0].x, touches[1].y - touches[0].y);
+    zoom *= d1 / d2;
+    zoom = Math.max(1.2, Math.min(10, zoom));
+    const cx = (touches[0].x + touches[1].x) / 2 - (lastTouches[0].x + lastTouches[1].x) / 2;
+    const cy = (touches[0].y + touches[1].y) / 2 - (lastTouches[0].y + lastTouches[1].y) / 2;
+    panX += cx * 0.003;
+    panY -= cy * 0.003;
+  }
+  lastTouches = touches;
+}, { passive: false });
+
+// --- Shader compilation ---
+function compile(src, type) {
+  const s = gl.createShader(type);
+  gl.shaderSource(s, src);
+  gl.compileShader(s);
+  if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) console.error(gl.getShaderInfoLog(s));
+  return s;
+}
+function link(vs, fs) {
+  const p = gl.createProgram();
+  gl.attachShader(p, compile(vs, gl.VERTEX_SHADER));
+  gl.attachShader(p, compile(fs, gl.FRAGMENT_SHADER));
+  gl.linkProgram(p);
+  if (!gl.getProgramParameter(p, gl.LINK_STATUS)) console.error(gl.getProgramInfoLog(p));
+  return p;
+}
+
+// --- Fullscreen quad ---
+const quadVS = `attribute vec2 pos;varying vec2 vUV;void main(){vUV=pos*0.5+0.5;gl_Position=vec4(pos,0,1);}`;
+
+// --- Main globe shader ---
+const globeFS = `
+precision highp float;
+varying vec2 vUV;
+
+uniform float time, rotX, rotY, zoom, panX, panY;
+uniform vec2 resolution;
+uniform vec3 oceanCol, landCol, atmosCol, bgCol;
+uniform vec3 sunDir;
+uniform float ambient, specularStr, globeSize;
+uniform float cloudSpeed;
+uniform int style; // 0=realistic,1=wireframe,2=poly,3=neon,4=topo
+uniform bool showClouds, showAtmos, showStars, showNightLights;
+uniform bool showGrid, showBump, showRings, showOrbits, showMarkers, showParticles;
+
+// --- Noise functions ---
+float hash(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
+float hash3(vec3 p){return fract(sin(dot(p,vec3(127.1,311.7,74.7)))*43758.5453);}
+
+float noise(vec2 p){
+  vec2 i=floor(p),f=fract(p);
+  f=f*f*(3.0-2.0*f);
+  return mix(mix(hash(i),hash(i+vec2(1,0)),f.x),
+             mix(hash(i+vec2(0,1)),hash(i+vec2(1,1)),f.x),f.y);
+}
+
+float noise3(vec3 p){
+  vec3 i=floor(p),f=fract(p);
+  f=f*f*(3.0-2.0*f);
+  float n00=mix(hash3(i),hash3(i+vec3(1,0,0)),f.x);
+  float n01=mix(hash3(i+vec3(0,0,1)),hash3(i+vec3(1,0,1)),f.x);
+  float n10=mix(hash3(i+vec3(0,1,0)),hash3(i+vec3(1,1,0)),f.x);
+  float n11=mix(hash3(i+vec3(0,1,1)),hash3(i+vec3(1,1,1)),f.x);
+  return mix(mix(n00,n01,f.z),mix(n10,n11,f.z),f.y);
+}
+
+float fbm(vec2 p){
+  float v=0.0,a=0.5;
+  mat2 rot=mat2(0.8,0.6,-0.6,0.8);
+  for(int i=0;i<5;i++){v+=a*noise(p);p=rot*p*2.0;a*=0.5;}
+  return v;
+}
+// Lighter fbm for terrain elevation (fewer octaves)
+float fbm3oct(vec2 p){
+  float v=0.0,a=0.5;
+  mat2 rot=mat2(0.8,0.6,-0.6,0.8);
+  for(int i=0;i<3;i++){v+=a*noise(p);p=rot*p*2.0;a*=0.5;}
+  return v;
+}
+
+float fbm3(vec3 p){
+  float v=0.0,a=0.5;
+  for(int i=0;i<5;i++){v+=a*noise3(p);p*=2.01;a*=0.5;}
+  return v;
+}
+
+// --- Rotation matrices ---
+mat3 rotateX(float a){float c=cos(a),s=sin(a);return mat3(1,0,0,0,c,-s,0,s,c);}
+mat3 rotateY(float a){float c=cos(a),s=sin(a);return mat3(c,0,s,0,1,0,-s,0,c);}
+
+// --- Sphere intersection ---
+vec2 raySphere(vec3 ro, vec3 rd, float r){
+  float b=dot(ro,rd);
+  float c=dot(ro,ro)-r*r;
+  float d=b*b-c;
+  if(d<0.0) return vec2(-1.0);
+  d=sqrt(d);
+  return vec2(-b-d,-b+d);
+}
+
+// --- Continent shape system with domain warping ---
+// Soft blob with wrapping, rotation, and power falloff for sharper/softer edges
+float blob(vec2 ll, vec2 center, vec2 radii, float rot){
+  vec2 d = ll - center;
+  if(d.x > 3.14159) d.x -= 6.28318;
+  if(d.x < -3.14159) d.x += 6.28318;
+  float c=cos(rot), s=sin(rot);
+  d = vec2(c*d.x - s*d.y, s*d.x + c*d.y);
+  float e = (d.x*d.x)/(radii.x*radii.x) + (d.y*d.y)/(radii.y*radii.y);
+  return smoothstep(1.0, 0.5, e);
+}
+
+// Sharper blob for peninsulas and narrow features
+float sharpBlob(vec2 ll, vec2 center, vec2 radii, float rot){
+  vec2 d = ll - center;
+  if(d.x > 3.14159) d.x -= 6.28318;
+  if(d.x < -3.14159) d.x += 6.28318;
+  float c=cos(rot), s=sin(rot);
+  d = vec2(c*d.x - s*d.y, s*d.x + c*d.y);
+  float e = (d.x*d.x)/(radii.x*radii.x) + (d.y*d.y)/(radii.y*radii.y);
+  return smoothstep(1.0, 0.3, e);
+}
+
+// Subtractive blob for carving bays/gulfs
+float carve(vec2 ll, vec2 center, vec2 radii, float rot){
+  vec2 d = ll - center;
+  if(d.x > 3.14159) d.x -= 6.28318;
+  if(d.x < -3.14159) d.x += 6.28318;
+  float c=cos(rot), s=sin(rot);
+  d = vec2(c*d.x - s*d.y, s*d.x + c*d.y);
+  float e = (d.x*d.x)/(radii.x*radii.x) + (d.y*d.y)/(radii.y*radii.y);
+  return smoothstep(0.4, 1.0, e); // 0 at center, 1 away
+}
+
+float continentMask(vec2 ll){
+  // Domain warp: distort coordinates with noise for organic coastlines
+  vec2 warp1 = vec2(noise(ll*3.0+vec2(5.2,1.3)), noise(ll*3.0+vec2(8.1,3.7))) * 0.12;
+  vec2 warp2 = vec2(noise(ll*7.0+vec2(1.7,9.2)), noise(ll*7.0+vec2(4.3,6.1))) * 0.05;
+  vec2 wll = ll + warp1 + warp2; // warped lon/lat
+
+  float land = 0.0;
+
+  // ===== AFRICA =====
+  // Main body - north Africa (wider)
+  land = max(land, blob(wll, vec2(0.28, 0.28), vec2(0.32, 0.28), 0.0));
+  // West Africa bulge
+  land = max(land, blob(wll, vec2(0.0, 0.12), vec2(0.18, 0.15), 0.15));
+  // Central/East Africa
+  land = max(land, blob(wll, vec2(0.45, 0.0), vec2(0.22, 0.30), -0.05));
+  // Horn of Africa
+  land = max(land, sharpBlob(wll, vec2(0.78, 0.15), vec2(0.15, 0.10), 0.4));
+  // Southern Africa - tapers to point
+  land = max(land, blob(wll, vec2(0.40, -0.28), vec2(0.18, 0.22), 0.0));
+  land = max(land, sharpBlob(wll, vec2(0.35, -0.50), vec2(0.10, 0.12), 0.05));
+  // Carve Gulf of Guinea
+  land *= carve(wll, vec2(0.15, -0.02), vec2(0.12, 0.10), 0.0);
+
+  // ===== EUROPE =====
+  // Iberian peninsula
+  land = max(land, blob(wll, vec2(-0.08, 0.70), vec2(0.10, 0.10), 0.1));
+  // France / western Europe
+  land = max(land, blob(wll, vec2(0.03, 0.80), vec2(0.12, 0.10), 0.05));
+  // Central Europe
+  land = max(land, blob(wll, vec2(0.22, 0.82), vec2(0.15, 0.10), 0.0));
+  // Italy (boot shape - narrow)
+  land = max(land, sharpBlob(wll, vec2(0.22, 0.70), vec2(0.04, 0.12), 0.15));
+  land = max(land, sharpBlob(wll, vec2(0.16, 0.66), vec2(0.06, 0.05), 0.3));
+  // Greece
+  land = max(land, sharpBlob(wll, vec2(0.40, 0.66), vec2(0.05, 0.07), 0.1));
+  // Balkans
+  land = max(land, blob(wll, vec2(0.35, 0.75), vec2(0.10, 0.08), 0.0));
+  // Scandinavia (elongated)
+  land = max(land, sharpBlob(wll, vec2(0.18, 1.03), vec2(0.06, 0.18), 0.15));
+  land = max(land, sharpBlob(wll, vec2(0.12, 1.08), vec2(0.08, 0.12), 0.0));
+  // UK
+  land = max(land, sharpBlob(wll, vec2(-0.03, 0.92), vec2(0.04, 0.07), 0.1));
+  // Ireland
+  land = max(land, blob(wll, vec2(-0.12, 0.93), vec2(0.03, 0.04), 0.0));
+  // Iceland
+  land = max(land, blob(wll, vec2(-0.35, 1.12), vec2(0.06, 0.04), 0.1));
+  // Carve Mediterranean
+  land *= carve(wll, vec2(0.15, 0.62), vec2(0.25, 0.04), 0.05);
+  // Carve Black Sea
+  land *= carve(wll, vec2(0.53, 0.75), vec2(0.10, 0.03), 0.0);
+  // Carve Baltic
+  land *= carve(wll, vec2(0.28, 0.97), vec2(0.06, 0.08), 0.2);
+
+  // ===== ASIA =====
+  // Middle East / Turkey
+  land = max(land, blob(wll, vec2(0.55, 0.60), vec2(0.15, 0.10), 0.1));
+  // Arabian peninsula
+  land = max(land, blob(wll, vec2(0.75, 0.38), vec2(0.15, 0.18), -0.1));
+  land = max(land, sharpBlob(wll, vec2(0.80, 0.28), vec2(0.08, 0.10), -0.15));
+  // Iran / Central Asia
+  land = max(land, blob(wll, vec2(0.88, 0.58), vec2(0.20, 0.15), 0.0));
+  // Central Asia / Siberia
+  land = max(land, blob(wll, vec2(1.10, 0.85), vec2(0.45, 0.25), 0.0));
+  land = max(land, blob(wll, vec2(1.50, 0.95), vec2(0.40, 0.22), -0.05));
+  // Siberia (northern)
+  land = max(land, blob(wll, vec2(1.30, 1.10), vec2(0.50, 0.15), 0.0));
+  land = max(land, blob(wll, vec2(1.90, 1.05), vec2(0.35, 0.15), 0.0));
+  // Russian far east
+  land = max(land, blob(wll, vec2(2.50, 0.95), vec2(0.30, 0.20), 0.1));
+  land = max(land, sharpBlob(wll, vec2(2.70, 1.05), vec2(0.15, 0.12), 0.2));
+  // Kamchatka
+  land = max(land, sharpBlob(wll, vec2(2.78, 0.92), vec2(0.04, 0.12), 0.15));
+  // China
+  land = max(land, blob(wll, vec2(1.80, 0.58), vec2(0.35, 0.22), 0.0));
+  land = max(land, blob(wll, vec2(1.60, 0.48), vec2(0.25, 0.18), 0.05));
+  // India (triangle)
+  land = max(land, blob(wll, vec2(1.30, 0.38), vec2(0.15, 0.15), 0.0));
+  land = max(land, sharpBlob(wll, vec2(1.35, 0.18), vec2(0.10, 0.18), -0.05));
+  // Sri Lanka
+  land = max(land, blob(wll, vec2(1.40, 0.10), vec2(0.03, 0.04), 0.0));
+  // Southeast Asia mainland
+  land = max(land, sharpBlob(wll, vec2(1.72, 0.28), vec2(0.12, 0.22), -0.05));
+  land = max(land, sharpBlob(wll, vec2(1.78, 0.15), vec2(0.08, 0.15), 0.0));
+  // Malay peninsula
+  land = max(land, sharpBlob(wll, vec2(1.78, 0.05), vec2(0.03, 0.12), -0.05));
+  // Indonesia / Borneo / Sumatra / Java
+  land = max(land, blob(wll, vec2(1.82, -0.03), vec2(0.10, 0.06), 0.3));
+  land = max(land, blob(wll, vec2(1.98, -0.02), vec2(0.08, 0.06), 0.0));
+  land = max(land, sharpBlob(wll, vec2(1.85, -0.12), vec2(0.18, 0.03), 0.1));
+  land = max(land, blob(wll, vec2(2.15, -0.06), vec2(0.10, 0.07), 0.2));
+  // Philippines
+  land = max(land, sharpBlob(wll, vec2(2.10, 0.18), vec2(0.04, 0.10), 0.15));
+  // Korea
+  land = max(land, sharpBlob(wll, vec2(2.20, 0.62), vec2(0.04, 0.08), 0.0));
+  // Japan (arc)
+  land = max(land, sharpBlob(wll, vec2(2.42, 0.62), vec2(0.03, 0.12), 0.25));
+  land = max(land, sharpBlob(wll, vec2(2.38, 0.52), vec2(0.04, 0.06), 0.3));
+  // Taiwan
+  land = max(land, sharpBlob(wll, vec2(2.10, 0.40), vec2(0.03, 0.04), 0.1));
+  // Carve Persian Gulf
+  land *= carve(wll, vec2(0.85, 0.44), vec2(0.08, 0.03), 0.3);
+  // Carve Red Sea
+  land *= carve(wll, vec2(0.60, 0.28), vec2(0.03, 0.15), 0.1);
+  // Carve Bay of Bengal
+  land *= carve(wll, vec2(1.50, 0.18), vec2(0.10, 0.12), 0.0);
+  // Carve Sea of Japan
+  land *= carve(wll, vec2(2.30, 0.65), vec2(0.06, 0.08), 0.1);
+  // Carve Caspian Sea
+  land *= carve(wll, vec2(0.88, 0.70), vec2(0.04, 0.08), 0.0);
+  // Carve Hudson Bay-like for variety
+  land *= carve(wll, vec2(1.65, 0.72), vec2(0.06, 0.05), 0.0);
+
+  // ===== NORTH AMERICA =====
+  // Canada shield
+  land = max(land, blob(wll, vec2(-1.55, 0.95), vec2(0.40, 0.20), 0.05));
+  // Western Canada / Alaska range
+  land = max(land, blob(wll, vec2(-2.10, 1.00), vec2(0.25, 0.15), 0.1));
+  // Alaska
+  land = max(land, blob(wll, vec2(-2.55, 1.05), vec2(0.18, 0.10), 0.0));
+  land = max(land, sharpBlob(wll, vec2(-2.70, 0.95), vec2(0.08, 0.06), 0.2));
+  // US mainland
+  land = max(land, blob(wll, vec2(-1.65, 0.70), vec2(0.35, 0.15), 0.05));
+  land = max(land, blob(wll, vec2(-1.45, 0.65), vec2(0.20, 0.12), 0.0));
+  // Eastern seaboard (wider at south)
+  land = max(land, blob(wll, vec2(-1.38, 0.55), vec2(0.12, 0.15), 0.1));
+  // Florida
+  land = max(land, sharpBlob(wll, vec2(-1.40, 0.45), vec2(0.04, 0.10), -0.1));
+  // West coast (narrower)
+  land = max(land, sharpBlob(wll, vec2(-2.10, 0.72), vec2(0.06, 0.18), 0.05));
+  // Mexico
+  land = max(land, blob(wll, vec2(-1.80, 0.38), vec2(0.18, 0.12), 0.15));
+  land = max(land, sharpBlob(wll, vec2(-1.85, 0.28), vec2(0.05, 0.10), 0.1));
+  // Baja peninsula
+  land = max(land, sharpBlob(wll, vec2(-1.93, 0.42), vec2(0.02, 0.10), 0.05));
+  // Central America (narrow isthmus)
+  land = max(land, sharpBlob(wll, vec2(-1.50, 0.22), vec2(0.08, 0.04), 0.3));
+  land = max(land, sharpBlob(wll, vec2(-1.42, 0.18), vec2(0.06, 0.03), 0.2));
+  // Greenland
+  land = max(land, blob(wll, vec2(-0.72, 1.15), vec2(0.15, 0.18), 0.05));
+  land = max(land, blob(wll, vec2(-0.62, 1.22), vec2(0.10, 0.10), 0.0));
+  // Carve Hudson Bay
+  land *= carve(wll, vec2(-1.42, 0.95), vec2(0.12, 0.10), 0.0);
+  // Carve Gulf of Mexico
+  land *= carve(wll, vec2(-1.55, 0.42), vec2(0.12, 0.08), 0.05);
+  // Carve Great Lakes region
+  land *= carve(wll, vec2(-1.40, 0.78), vec2(0.06, 0.03), 0.2);
+  // Carve Gulf of California
+  land *= carve(wll, vec2(-1.90, 0.38), vec2(0.03, 0.07), 0.05);
+  // Carve Gulf of St Lawrence
+  land *= carve(wll, vec2(-1.10, 0.82), vec2(0.06, 0.04), 0.1);
+
+  // ===== SOUTH AMERICA =====
+  // Northern (Venezuela, Colombia, Guianas)
+  land = max(land, blob(wll, vec2(-1.20, 0.12), vec2(0.18, 0.10), 0.0));
+  land = max(land, blob(wll, vec2(-1.05, 0.05), vec2(0.12, 0.08), 0.0));
+  // Brazil bulge
+  land = max(land, blob(wll, vec2(-0.85, -0.10), vec2(0.22, 0.18), 0.1));
+  land = max(land, blob(wll, vec2(-0.72, -0.18), vec2(0.15, 0.15), 0.0));
+  // Amazon basin
+  land = max(land, blob(wll, vec2(-1.05, -0.08), vec2(0.25, 0.15), 0.0));
+  // Andes (narrow western strip)
+  land = max(land, sharpBlob(wll, vec2(-1.25, -0.15), vec2(0.06, 0.40), -0.05));
+  land = max(land, sharpBlob(wll, vec2(-1.22, -0.50), vec2(0.05, 0.20), 0.0));
+  // Southern cone (Argentina/Chile)
+  land = max(land, sharpBlob(wll, vec2(-1.12, -0.45), vec2(0.10, 0.18), 0.05));
+  land = max(land, sharpBlob(wll, vec2(-1.18, -0.65), vec2(0.06, 0.15), 0.0));
+  // Patagonia / Tierra del Fuego
+  land = max(land, sharpBlob(wll, vec2(-1.18, -0.80), vec2(0.05, 0.06), 0.0));
+  // Caribbean islands (scattered small)
+  land = max(land, blob(wll, vec2(-1.18, 0.32), vec2(0.06, 0.02), 0.2));
+
+  // ===== AUSTRALIA =====
+  // Main body (slightly squarish)
+  land = max(land, blob(wll, vec2(2.32, -0.38), vec2(0.28, 0.18), 0.02));
+  land = max(land, blob(wll, vec2(2.20, -0.28), vec2(0.15, 0.12), 0.0));
+  land = max(land, blob(wll, vec2(2.45, -0.30), vec2(0.12, 0.10), 0.0));
+  // Cape York (northern protrusion)
+  land = max(land, sharpBlob(wll, vec2(2.52, -0.20), vec2(0.05, 0.08), -0.1));
+  // Tasmania
+  land = max(land, blob(wll, vec2(2.55, -0.72), vec2(0.04, 0.04), 0.0));
+  // Papua New Guinea
+  land = max(land, blob(wll, vec2(2.50, -0.08), vec2(0.12, 0.06), 0.1));
+  // New Zealand (two islands)
+  land = max(land, sharpBlob(wll, vec2(3.03, -0.65), vec2(0.03, 0.06), 0.3));
+  land = max(land, sharpBlob(wll, vec2(3.00, -0.74), vec2(0.03, 0.05), 0.2));
+  // Carve Gulf of Carpentaria
+  land *= carve(wll, vec2(2.38, -0.22), vec2(0.06, 0.06), 0.0);
+  // Carve Great Australian Bight
+  land *= carve(wll, vec2(2.30, -0.55), vec2(0.10, 0.04), 0.0);
+
+  // ===== ANTARCTICA =====
+  land = max(land, blob(wll, vec2(0.0, -1.35), vec2(3.14, 0.18), 0.0));
+  land = max(land, blob(wll, vec2(-1.0, -1.20), vec2(0.40, 0.12), 0.1));
+  land = max(land, blob(wll, vec2(1.2, -1.22), vec2(0.35, 0.10), -0.1));
+  // Antarctic Peninsula
+  land = max(land, sharpBlob(wll, vec2(-1.05, -1.08), vec2(0.04, 0.10), -0.15));
+
+  // ===== MADAGASCAR =====
+  land = max(land, sharpBlob(wll, vec2(0.82, -0.32), vec2(0.04, 0.10), 0.15));
+
+  return clamp(land, 0.0, 1.0);
+}
+
+// Get terrain height with detailed coastlines and elevation
+float terrain(vec2 lonlat){
+  // Get base continent mask
+  float cmask = continentMask(lonlat);
+
+  // Multi-scale coastline noise for more detail
+  float coastDetail = noise(lonlat * 15.0 + vec2(2.3, 7.1)) * 0.18;
+  coastDetail += noise(lonlat * 30.0 + vec2(9.2, 4.6)) * 0.08;
+  coastDetail += noise(lonlat * 60.0 + vec2(3.8, 1.4)) * 0.04;
+
+  // Apply coastline detail - erode or expand edges
+  cmask = cmask + coastDetail - 0.12;
+  cmask = clamp(cmask, 0.0, 1.0);
+
+  // Sharpen the land/ocean transition
+  cmask = smoothstep(0.15, 0.45, cmask);
+
+  // Elevation variation on land (use lighter fbm for perf)
+  float elev = fbm3oct(lonlat * 3.5 + vec2(7.3, 1.9)) * 0.35;
+  elev += noise(lonlat * 8.0 + vec2(2.1, 8.4)) * 0.18;
+
+  // Mountain ridges using ridged noise
+  float ridge = 1.0 - abs(fbm3oct(lonlat * 4.5 + vec2(3.0, 6.0)) * 2.0 - 1.0);
+  ridge = ridge * ridge * 0.25;
+
+  // Combine
+  float h = cmask * (0.18 + elev + ridge);
+  return h;
+}
+
+// Population density approximation for city lights
+float populationDensity(vec2 ll){
+  float pop = 0.0;
+  // Major population centers (approximate lon/lat)
+  // East Asia
+  pop = max(pop, blob(ll, vec2(2.0, 0.55), vec2(0.35, 0.15), 0.0));
+  // India
+  pop = max(pop, blob(ll, vec2(1.35, 0.30), vec2(0.20, 0.18), 0.0));
+  // Europe
+  pop = max(pop, blob(ll, vec2(0.15, 0.85), vec2(0.30, 0.12), 0.0));
+  // East coast US
+  pop = max(pop, blob(ll, vec2(-1.30, 0.70), vec2(0.12, 0.15), 0.0));
+  // West coast US
+  pop = max(pop, blob(ll, vec2(-2.10, 0.60), vec2(0.08, 0.12), 0.0));
+  // Southeast Asia
+  pop = max(pop, blob(ll, vec2(1.82, 0.15), vec2(0.20, 0.12), 0.0));
+  // South America (Sao Paulo, Buenos Aires)
+  pop = max(pop, blob(ll, vec2(-0.80, -0.40), vec2(0.12, 0.15), 0.0));
+  // Nigeria / West Africa
+  pop = max(pop, blob(ll, vec2(0.05, 0.12), vec2(0.12, 0.08), 0.0));
+  // Middle East
+  pop = max(pop, blob(ll, vec2(0.80, 0.42), vec2(0.15, 0.10), 0.0));
+  return pop;
+}
+
+// Lon/lat from sphere point
+vec2 toLonLat(vec3 p){
+  return vec2(atan(p.z,p.x),asin(clamp(p.y,-1.0,1.0)));
+}
+
+void main(){
+  vec2 uv=(vUV-0.5)*2.0;
+  uv.x*=resolution.x/resolution.y;
+
+  // Camera
+  vec3 ro=vec3(panX,panY,-zoom);
+  vec3 rd=normalize(vec3(uv,1.8));
+  mat3 rx=rotateX(-rotX);
+  mat3 ry=rotateY(-rotY);
+  ro=ry*rx*ro;
+  rd=ry*rx*rd;
+
+  float R=globeSize;
+  vec3 col=bgCol;
+
+  // Stars - multilayer with color variation and nebula glow
+  if(showStars){
+    vec3 starDir=normalize(rd);
+    // Layer 1: bright stars
+    float s1=pow(hash(floor(starDir.xy*500.0+starDir.z*250.0)),20.0);
+    // Layer 2: dim stars
+    float s2=pow(hash(floor(starDir.yz*350.0+starDir.x*180.0)),28.0)*0.5;
+    // Layer 3: faint star dust
+    float s3=pow(hash(floor(starDir.xz*200.0+starDir.y*100.0)),35.0)*0.3;
+    // Color variation
+    float starTemp=hash(floor(starDir.xy*500.0+starDir.z*250.0+0.5));
+    vec3 starCol=mix(vec3(0.8,0.85,1.0), vec3(1.0,0.9,0.7), starTemp); // blue to warm
+    starCol=mix(starCol, vec3(1.0,0.6,0.5), smoothstep(0.85,1.0,starTemp)); // some red stars
+    float twinkle=sin(time*2.5+hash(floor(starDir.xy*500.0))*80.0)*0.4+0.6;
+    col += starCol * s1 * 2.0 * twinkle;
+    col += vec3(0.9,0.92,1.0) * s2;
+    col += vec3(0.7,0.75,0.85) * s3;
+    // Subtle milky way band
+    float milky = smoothstep(0.4,0.0,abs(starDir.y-0.1));
+    milky *= fbm(starDir.xz*3.0)*0.5;
+    col += vec3(0.12,0.10,0.18) * milky;
+  }
+
+  // Particle field
+  if(showParticles){
+    for(int i=0;i<30;i++){
+      float fi=float(i);
+      float a1=fi*2.399+time*0.1;
+      float a2=fi*1.7+0.5;
+      float pr=R*1.5+sin(fi*0.7+time*0.3)*0.3;
+      vec3 pp=vec3(cos(a1)*cos(a2),sin(a2),sin(a1)*cos(a2))*pr;
+      float dd=length(cross(pp-ro,rd));
+      float glow=0.003/(dd*dd+0.003);
+      float hue=fi*0.1+time*0.05;
+      vec3 pc=vec3(
+        0.5+0.5*sin(hue*6.28),
+        0.5+0.5*sin(hue*6.28+2.09),
+        0.5+0.5*sin(hue*6.28+4.19)
+      );
+      col+=pc*glow*0.15;
+    }
+  }
+
+  // Orbit trails
+  if(showOrbits){
+    for(int i=0;i<3;i++){
+      float fi=float(i);
+      float oR=R*1.2+fi*0.2;
+      float tilt=0.2+fi*0.3;
+      for(int j=0;j<80;j++){
+        float a=float(j)/80.0*6.283;
+        vec3 rp=vec3(cos(a)*oR,sin(a)*oR*sin(tilt),sin(a)*oR*cos(tilt));
+        float dd=length(cross(rp-ro,rd));
+        float g=0.001/(dd*dd+0.001)*0.02;
+        col+=atmosCol*g;
+      }
+    }
+  }
+
+  // Saturn rings
+  if(showRings){
+    float t2=-(ro.y)/(rd.y+0.0001);
+    if(t2>0.0){
+      vec3 rp=ro+rd*t2;
+      float rDist=length(rp.xz);
+      if(rDist>R*1.15 && rDist<R*1.8){
+        float ringNoise=noise(vec2(atan(rp.z,rp.x)*5.0,rDist*8.0))*0.5+0.5;
+        float ringBands=sin(rDist*40.0)*0.5+0.5;
+        float ringAlpha=ringBands*ringNoise*0.7;
+        vec2 shadowHit=raySphere(rp,sunDir,R);
+        if(shadowHit.x>0.0) ringAlpha*=0.3;
+        float NdotL=max(dot(vec3(0,1,0),sunDir),0.0)*0.5+0.5;
+        vec3 ringCol=mix(atmosCol*0.5,landCol*0.8,ringBands)*NdotL;
+        col=mix(col,ringCol,ringAlpha*smoothstep(R*1.8,R*1.6,rDist)*smoothstep(R*1.15,R*1.25,rDist));
+      }
+    }
+  }
+
+  // Globe intersection
+  vec2 hit=raySphere(ro,rd,R);
+  if(hit.x>0.0){
+    vec3 pos=ro+rd*hit.x;
+    vec3 N=normalize(pos);
+    vec2 lonlat=toLonLat(N);
+
+    // Terrain
+    float h=terrain(lonlat);
+    bool isLand=h>0.15;
+
+    // Bump mapping
+    vec3 bumpN=N;
+    if(showBump && isLand){
+      float eps=0.002;
+      float hx=terrain(lonlat+vec2(eps,0.0));
+      float hy=terrain(lonlat+vec2(0.0,eps));
+      vec3 tangent=normalize(cross(N,vec3(0,1,0.001)));
+      vec3 bitangent=cross(N,tangent);
+      bumpN=normalize(N+(tangent*(h-hx)+bitangent*(h-hy))*4.0);
+    }
+
+    float NdotL=max(dot(bumpN,sunDir),0.0);
+    float NdotLraw=max(dot(N,sunDir),0.0);
+
+    // Base colors
+    vec3 surfCol;
+    if(style==0){ // Realistic - rich biome coloring
+      if(isLand){
+        float hNorm=smoothstep(0.15,0.85,h);
+        float lat=abs(N.y); // 0 at equator, 1 at poles
+        float moisture=fbm(lonlat*3.5+vec2(4.1,2.3))*0.8+0.2;
+
+        // Biome colors
+        vec3 tropical=vec3(0.08,0.38,0.06);       // dark lush green
+        vec3 grassland=landCol*vec3(0.9,1.0,0.7);  // user-tinted green
+        vec3 tempForest=vec3(0.15,0.42,0.12);      // temperate forest
+        vec3 desert=vec3(0.82,0.72,0.48);           // sandy
+        vec3 savanna=vec3(0.62,0.55,0.25);          // dry grass
+        vec3 tundra=vec3(0.55,0.52,0.42);           // brownish
+        vec3 rock=vec3(0.45,0.40,0.35);             // mountain rock
+        vec3 snow=vec3(0.95,0.97,1.0);
+
+        // Latitude-based biome selection
+        // Tropical (near equator, low elevation)
+        float tropicalW=smoothstep(0.30,0.10,lat)*smoothstep(0.0,0.2,moisture)*smoothstep(0.5,0.25,hNorm);
+        // Desert bands (~20-30 deg latitude, low moisture)
+        float desertW=smoothstep(0.15,0.30,lat)*smoothstep(0.45,0.25,lat)*smoothstep(0.5,0.3,moisture)*(1.0-hNorm);
+        // Savanna
+        float savannaW=smoothstep(0.10,0.25,lat)*smoothstep(0.40,0.20,lat)*smoothstep(0.3,0.5,moisture)*smoothstep(0.4,0.2,hNorm);
+        // Temperate forest
+        float tempW=smoothstep(0.25,0.45,lat)*smoothstep(0.65,0.50,lat)*moisture;
+        // Grassland
+        float grassW=smoothstep(0.30,0.50,lat)*smoothstep(0.70,0.55,lat)*(1.0-moisture*0.5);
+        // Tundra (high latitude)
+        float tundraW=smoothstep(0.55,0.72,lat);
+        // Snow/ice (poles + high elevation)
+        float snowW=smoothstep(0.70,0.88,lat)+smoothstep(0.72,0.90,hNorm);
+        snowW=clamp(snowW,0.0,1.0);
+        // Mountain rock at high elevation
+        float rockW=smoothstep(0.55,0.75,hNorm)*(1.0-snowW);
+
+        // Blend biomes
+        surfCol=landCol*vec3(0.8,1.0,0.6); // base green tinted by user
+        surfCol=mix(surfCol,tropical,tropicalW*0.8);
+        surfCol=mix(surfCol,savanna,savannaW*0.6);
+        surfCol=mix(surfCol,desert,desertW*0.7);
+        surfCol=mix(surfCol,tempForest,tempW*0.6);
+        surfCol=mix(surfCol,grassland,grassW*0.4);
+        surfCol=mix(surfCol,tundra,tundraW*0.6);
+        surfCol=mix(surfCol,rock,rockW*0.8);
+        surfCol=mix(surfCol,snow,snowW);
+
+        // Subtle color variation from noise
+        float colorVar=noise(lonlat*20.0)*0.15;
+        surfCol*=(0.85+colorVar);
+
+      } else {
+        // Ocean with depth variation and coastal shallows
+        float depth=smoothstep(0.15,0.0,h);
+        float coastDist=smoothstep(0.15,0.12,h); // near coast = shallow
+        vec3 deepOcean=oceanCol*vec3(0.25,0.30,0.45);
+        vec3 midOcean=oceanCol*vec3(0.7,0.80,1.0);
+        vec3 shallows=oceanCol*vec3(1.1,1.3,1.0)+vec3(0.0,0.08,0.06);
+        surfCol=mix(midOcean,deepOcean,depth);
+        surfCol=mix(surfCol,shallows,coastDist*0.5);
+        // Subtle wave pattern
+        float waves=sin(lonlat.x*80.0+time*0.5)*sin(lonlat.y*80.0+time*0.3)*0.02;
+        surfCol+=vec3(waves)*0.3;
+      }
+    } else if(style==1){ // Wireframe
+      float gridA=abs(sin(lonlat.x*20.0));
+      float gridB=abs(sin(lonlat.y*20.0));
+      float wire=smoothstep(0.97,1.0,max(gridA,gridB));
+      surfCol=mix(bgCol*1.5,isLand?landCol:oceanCol,wire);
+      NdotL=mix(0.5,NdotL,0.5);
+    } else if(style==2){ // Polygonal
+      vec2 hexUV=lonlat*vec2(8.0,12.0);
+      vec2 hexId=floor(hexUV);
+      float hexH=terrain(hexId/vec2(8.0,12.0));
+      bool hexLand=hexH>0.15;
+      surfCol=hexLand?landCol*smoothstep(0.1,0.6,hexH):oceanCol;
+      vec2 hexF=fract(hexUV)-0.5;
+      float hexDist=max(abs(hexF.x),abs(hexF.y));
+      float border=smoothstep(0.45,0.48,hexDist);
+      surfCol=mix(surfCol,vec3(0.0),border*0.5);
+    } else if(style==3){ // Neon
+      surfCol=vec3(0.02);
+      float glow1=abs(sin(lonlat.x*12.0));
+      float glow2=abs(sin(lonlat.y*12.0));
+      float neonLine=smoothstep(0.96,1.0,max(glow1,glow2));
+      vec3 neonCol=isLand?landCol*2.0:oceanCol*2.0;
+      surfCol+=neonCol*neonLine*2.0;
+      float coast=abs(h-0.15);
+      float coastGlow=smoothstep(0.05,0.0,coast);
+      surfCol+=atmosCol*coastGlow*2.0;
+      NdotL=mix(0.6,NdotL,0.3);
+    } else { // Topo
+      surfCol=oceanCol*0.5;
+      if(isLand){
+        float hNorm=smoothstep(0.15,0.8,h);
+        float bands=floor(hNorm*8.0)/8.0;
+        vec3 topoLow=vec3(0.2,0.6,0.3);
+        vec3 topoMid=vec3(0.7,0.65,0.3);
+        vec3 topoHigh=vec3(0.55,0.35,0.2);
+        vec3 topoSnow=vec3(0.95);
+        surfCol=mix(topoLow,topoMid,smoothstep(0.0,0.4,bands));
+        surfCol=mix(surfCol,topoHigh,smoothstep(0.4,0.7,bands));
+        surfCol=mix(surfCol,topoSnow,smoothstep(0.7,1.0,bands));
+        float contour=fract(hNorm*8.0);
+        float line=smoothstep(0.0,0.05,contour)*smoothstep(0.1,0.05,contour);
+        surfCol=mix(surfCol,vec3(0.0),line*0.4);
+      }
+    }
+
+    // Lighting with subsurface scattering approximation
+    float diffuse=NdotL;
+    vec3 viewDir=normalize(-rd);
+    vec3 halfDir=normalize(sunDir+viewDir);
+    float spec=pow(max(dot(bumpN,halfDir),0.0),48.0)*specularStr;
+    if(isLand) spec*=0.15; // less specular on land
+    // Ocean specular is more concentrated and brighter
+    if(!isLand) spec*=1.5;
+    // Warm sunlight color
+    vec3 sunCol=vec3(1.0,0.95,0.85);
+    // Terminator softening (subsurface scattering approx)
+    float sss=smoothstep(-0.1,0.15,dot(N,sunDir))*0.1;
+
+    vec3 lit=surfCol*(ambient+diffuse*0.85+sss)+sunCol*spec;
+
+    // Night lights - based on population density
+    if(showNightLights && NdotLraw<0.12){
+      float nightFactor=smoothstep(0.12,-0.15,NdotLraw);
+      if(isLand){
+        float pop=populationDensity(lonlat);
+        // Fine-grain city dots
+        float cityNoise=noise(lonlat*80.0);
+        float cityDots=smoothstep(0.45,0.60,cityNoise);
+        // Medium clusters
+        float clusters=noise(lonlat*30.0);
+        float clusterMask=smoothstep(0.40,0.55,clusters);
+        // Combine: cities appear where population is high
+        float cities=cityDots*pop*1.5+clusterMask*pop*0.5;
+        cities=clamp(cities,0.0,1.0)*nightFactor;
+        // Warm city light with slight variation
+        vec3 cityCol=mix(vec3(1.0,0.82,0.4),vec3(1.0,0.95,0.8),noise(lonlat*50.0));
+        lit+=cityCol*cities*1.0;
+        // Scattered dim lights on other land
+        float scattered=pow(noise(lonlat*45.0),4.0)*nightFactor*0.15;
+        lit+=vec3(1.0,0.85,0.5)*scattered;
+      }
+      // Fishing boats / sea activity (very subtle)
+      if(!isLand){
+        float seaLight=pow(noise(lonlat*50.0+time*0.01),8.0)*nightFactor*0.08;
+        lit+=vec3(0.8,0.9,1.0)*seaLight;
+      }
+    }
+
+    // Clouds - weather-pattern-like bands
+    if(showClouds){
+      float cloudLon=lonlat.x+time*cloudSpeed*0.05;
+      // ITCZ band near equator
+      float itcz=smoothstep(0.25,0.0,abs(N.y))*0.15;
+      // Mid-latitude storm tracks
+      float midLat=smoothstep(0.3,0.5,abs(N.y))*smoothstep(0.7,0.55,abs(N.y))*0.12;
+      // General cloud noise at multiple scales
+      float c1=fbm(vec2(cloudLon,lonlat.y)*4.0+time*0.008);
+      float c2=fbm(vec2(cloudLon*1.3,lonlat.y*1.2)*5.0-time*0.012);
+      float c3=noise(vec2(cloudLon*3.0,lonlat.y*2.5)*3.0+time*0.02)*0.3;
+      float cloud=smoothstep(0.42,0.62,c1*0.5+c2*0.35+c3*0.15+itcz+midLat);
+      // Polar clouds
+      float polar=smoothstep(0.65,0.85,abs(N.y))*0.4;
+      cloud=max(cloud,polar*smoothstep(0.3,0.5,c1));
+      // Cloud illumination - bright on sun side, dark on shadow
+      float cloudLight=max(NdotL*0.7+0.3,0.15);
+      // Cloud edges catch light
+      float cloudEdge=smoothstep(0.3,0.6,cloud)-smoothstep(0.6,0.9,cloud);
+      vec3 cloudCol=vec3(cloudLight)+vec3(1.0,0.95,0.9)*cloudEdge*NdotL*0.2;
+      lit=mix(lit,cloudCol,cloud*0.75);
+    }
+
+    // Grid lines
+    if(showGrid){
+      float gLon=abs(sin(lonlat.x*6.0));
+      float gLat=abs(sin(lonlat.y*6.0));
+      float gridLine=smoothstep(0.995,1.0,max(gLon,gLat));
+      gridLine=max(gridLine,smoothstep(0.01,0.0,abs(lonlat.y)));
+      gridLine=max(gridLine,smoothstep(0.01,0.0,abs(lonlat.x)));
+      lit=mix(lit,atmosCol,gridLine*0.6);
+    }
+
+    // Glow markers at real-ish city locations
+    if(showMarkers){
+      for(int i=0;i<8;i++){
+        vec2 mPos;
+        if(i==0) mPos=vec2(-1.29,0.71);       // New York
+        else if(i==1) mPos=vec2(0.0,0.90);    // London
+        else if(i==2) mPos=vec2(2.44,0.62);   // Tokyo
+        else if(i==3) mPos=vec2(2.0,0.55);    // Shanghai
+        else if(i==4) mPos=vec2(1.35,0.33);   // Mumbai
+        else if(i==5) mPos=vec2(0.65,0.53);   // Dubai
+        else if(i==6) mPos=vec2(-0.82,-0.40); // Sao Paulo
+        else mPos=vec2(2.63,-0.59);            // Sydney
+        float d=length(lonlat-mPos);
+        float pulse=sin(time*2.0+float(i)*1.5)*0.5+0.5;
+        float glow=0.002/(d*d+0.002)*(0.5+pulse*0.5);
+        float hue=float(i)*0.125;
+        vec3 mc=vec3(0.5+0.5*sin(hue*6.28),0.5+0.5*sin(hue*6.28+2.09),0.5+0.5*sin(hue*6.28+4.19));
+        lit+=mc*glow*0.12;
+      }
+    }
+
+    col=lit;
+
+    // Atmosphere rim - multi-layer Rayleigh-like scattering
+    if(showAtmos){
+      float fresnel=1.0-max(dot(N,viewDir),0.0);
+      // Multiple scattering layers
+      float rim1=pow(fresnel,2.5)*0.35;  // broad blue glow
+      float rim2=pow(fresnel,5.0)*0.50;  // tight bright rim
+      float atmosLight=max(NdotLraw*0.6+0.4,0.0);
+      // Sunset colors at terminator
+      float terminator=smoothstep(0.2,0.0,NdotLraw)*smoothstep(-0.3,0.0,NdotLraw);
+      vec3 sunsetCol=mix(atmosCol,vec3(1.0,0.45,0.15),terminator*0.6);
+      col=mix(col,sunsetCol*atmosLight,rim1);
+      col=mix(col,atmosCol*atmosLight*1.5,rim2);
+    }
+  }
+
+  // Atmosphere glow behind planet - thicker, more realistic
+  if(showAtmos && hit.x<0.0){
+    // Outer glow layer
+    vec2 atmosHit=raySphere(ro,rd,R*1.12);
+    if(atmosHit.x>0.0){
+      vec3 ap=ro+rd*atmosHit.x;
+      vec3 aN=normalize(ap);
+      float viewAngle=1.0-abs(dot(aN,normalize(-rd)));
+      float aLight=max(dot(aN,sunDir)*0.5+0.5,0.0);
+      // Sunset effect on atmosphere edge
+      float sunAngle=max(dot(aN,sunDir),0.0);
+      vec3 glowCol=mix(atmosCol,vec3(1.0,0.5,0.2),smoothstep(0.3,0.0,sunAngle)*0.4);
+      float glow=pow(viewAngle,1.5)*0.5*aLight;
+      col+=glowCol*glow;
+    }
+    // Inner tight glow
+    vec2 innerHit=raySphere(ro,rd,R*1.04);
+    if(innerHit.x>0.0){
+      vec3 ap2=ro+rd*innerHit.x;
+      vec3 aN2=normalize(ap2);
+      float viewAngle2=1.0-abs(dot(aN2,normalize(-rd)));
+      float aLight2=max(dot(aN2,sunDir)*0.5+0.5,0.0);
+      float glow2=pow(viewAngle2,3.0)*0.3*aLight2;
+      col+=atmosCol*glow2;
+    }
+  }
+
+  // Vignette
+  vec2 vig=vUV*2.0-1.0;
+  col*=1.0-dot(vig,vig)*0.12;
+
+  // Tone mapping (ACES-like)
+  col=col*(col*2.51+vec3(0.03))/(col*(col*2.43+vec3(0.59))+vec3(0.14));
+  col=pow(col,vec3(0.95));
+
+  gl_FragColor=vec4(col,1.0);
+}
+`;
+
+const prog = link(quadVS, globeFS);
+const quadBuf = gl.createBuffer();
+gl.bindBuffer(gl.ARRAY_BUFFER, quadBuf);
+gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1,-1,1,-1,-1,1,1,1]), gl.STATIC_DRAW);
+
+function drawQuad() {
+  gl.useProgram(prog);
+  const loc = gl.getAttribLocation(prog, 'pos');
+  gl.bindBuffer(gl.ARRAY_BUFFER, quadBuf);
+  gl.enableVertexAttribArray(loc);
+  gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
+  gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+}
+
+function uni(name) { return gl.getUniformLocation(prog, name); }
+
+function hexToVec3(hex) {
+  const r = parseInt(hex.slice(1,3),16)/255;
+  const g = parseInt(hex.slice(3,5),16)/255;
+  const b = parseInt(hex.slice(5,7),16)/255;
+  return [r, g, b];
+}
+
+// --- Controls ---
+function val(id) { return document.getElementById(id).value; }
+function checked(id) { return document.getElementById(id).checked; }
+
+let currentStyle = 0;
+document.querySelectorAll('#style-btns .btn').forEach(btn => {
+  btn.addEventListener('click', () => {
+    document.querySelectorAll('#style-btns .btn').forEach(b => b.classList.remove('active'));
+    btn.classList.add('active');
+    currentStyle = parseInt(btn.dataset.style);
+  });
+});
+
+// Presets
+const presets = {
+  earth: { ocean:'#0e3b6e', land:'#2d8a4e', atmos:'#4499ff', bg:'#050510', sunAngle:0.8, sunHeight:0.5, ambient:0.12, specular:1.0, style:0, clouds:true, atm:true, stars:true, night:true, grid:false, bump:true, rings:false, orbits:false, markers:false, particles:false },
+  alien: { ocean:'#2a0a3a', land:'#8a2d6e', atmos:'#ff44aa', bg:'#0a0518', sunAngle:2.0, sunHeight:0.3, ambient:0.2, specular:1.0, style:3, clouds:true, atm:true, stars:true, night:true, grid:false, bump:true, rings:false, orbits:true, markers:true, particles:true },
+  ice: { ocean:'#1a3a5c', land:'#c8dde8', atmos:'#88ccff', bg:'#080c14', sunAngle:1.5, sunHeight:0.2, ambient:0.25, specular:1.5, style:0, clouds:true, atm:true, stars:true, night:false, grid:false, bump:true, rings:false, orbits:false, markers:false, particles:true },
+  lava: { ocean:'#8a2200', land:'#ff6600', atmos:'#ff4400', bg:'#120800', sunAngle:0.0, sunHeight:0.8, ambient:0.3, specular:0.5, style:0, clouds:false, atm:true, stars:true, night:true, grid:false, bump:true, rings:false, orbits:false, markers:true, particles:false },
+  cyber: { ocean:'#001122', land:'#00ff88', atmos:'#00ffcc', bg:'#000a0a', sunAngle:3.14, sunHeight:0.0, ambient:0.4, specular:0.3, style:1, clouds:false, atm:true, stars:true, night:true, grid:true, bump:false, rings:false, orbits:true, markers:true, particles:false },
+  waterworld: { ocean:'#0a4a8a', land:'#0d3d6d', atmos:'#3388dd', bg:'#040810', sunAngle:1.0, sunHeight:0.6, ambient:0.1, specular:1.8, style:0, clouds:true, atm:true, stars:true, night:false, grid:false, bump:false, rings:false, orbits:false, markers:false, particles:false },
+};
+
+document.querySelectorAll('#preset-btns .btn').forEach(btn => {
+  btn.addEventListener('click', () => {
+    const p = presets[btn.dataset.preset];
+    if (!p) return;
+    document.getElementById('oceanColor').value = p.ocean;
+    document.getElementById('landColor').value = p.land;
+    document.getElementById('atmosColor').value = p.atmos;
+    document.getElementById('bgColor').value = p.bg;
+    document.getElementById('sunAngle').value = p.sunAngle;
+    document.getElementById('sunHeight').value = p.sunHeight;
+    document.getElementById('ambient').value = p.ambient;
+    document.getElementById('specular').value = p.specular;
+    document.getElementById('clouds').checked = p.clouds;
+    document.getElementById('atmosphere').checked = p.atm;
+    document.getElementById('stars').checked = p.stars;
+    document.getElementById('nightLights').checked = p.night;
+    document.getElementById('gridLines').checked = p.grid;
+    document.getElementById('bump').checked = p.bump;
+    document.getElementById('rings').checked = p.rings;
+    document.getElementById('orbits').checked = p.orbits;
+    document.getElementById('markers').checked = p.markers;
+    document.getElementById('particles').checked = p.particles;
+
+    currentStyle = p.style;
+    document.querySelectorAll('#style-btns .btn').forEach((b,i) => b.classList.toggle('active', i===p.style));
+  });
+});
+
+// Collapse panel
+document.getElementById('collapse-btn').addEventListener('click', () => {
+  document.getElementById('controls').classList.toggle('collapsed');
+  document.getElementById('collapse-btn').style.display = 'none';
+});
+
+// --- Resize ---
+function resize() {
+  const dpr = Math.min(window.devicePixelRatio, 2);
+  canvas.width = window.innerWidth * dpr;
+  canvas.height = window.innerHeight * dpr;
+  gl.viewport(0, 0, canvas.width, canvas.height);
+}
+window.addEventListener('resize', resize);
+resize();
+
+// --- Render ---
+const startTime = performance.now();
+
+function render() {
+  requestAnimationFrame(render);
+
+  const t = (performance.now() - startTime) / 1000;
+
+  // Momentum / auto-rotation
+  if (!dragging) {
+    momentum.x *= 0.95;
+    momentum.y *= 0.95;
+    rotX += momentum.x * 0.3;
+    rotY += momentum.y * 0.3;
+    rotX = Math.max(-Math.PI/2, Math.min(Math.PI/2, rotX));
+  }
+  autoRotY = t * parseFloat(val('spinSpeed')) * 0.3;
+
+  const sunA = parseFloat(val('sunAngle'));
+  const sunH = parseFloat(val('sunHeight'));
+  const sunD = [Math.cos(sunA)*Math.cos(Math.asin(sunH)), sunH, Math.sin(sunA)*Math.cos(Math.asin(sunH))];
+  const norm = Math.sqrt(sunD[0]*sunD[0]+sunD[1]*sunD[1]+sunD[2]*sunD[2]);
+  sunD[0]/=norm; sunD[1]/=norm; sunD[2]/=norm;
+
+  gl.useProgram(prog);
+
+  gl.uniform1f(uni('time'), t);
+  gl.uniform1f(uni('rotX'), rotX);
+  gl.uniform1f(uni('rotY'), rotY + autoRotY);
+  gl.uniform1f(uni('zoom'), zoom);
+  gl.uniform1f(uni('panX'), panX);
+  gl.uniform1f(uni('panY'), panY);
+  gl.uniform2f(uni('resolution'), canvas.width, canvas.height);
+
+  const oc = hexToVec3(val('oceanColor'));
+  const lc = hexToVec3(val('landColor'));
+  const ac = hexToVec3(val('atmosColor'));
+  const bc = hexToVec3(val('bgColor'));
+  gl.uniform3f(uni('oceanCol'), ...oc);
+  gl.uniform3f(uni('landCol'), ...lc);
+  gl.uniform3f(uni('atmosCol'), ...ac);
+  gl.uniform3f(uni('bgCol'), ...bc);
+  gl.uniform3f(uni('sunDir'), ...sunD);
+
+  gl.uniform1f(uni('ambient'), parseFloat(val('ambient')));
+  gl.uniform1f(uni('specularStr'), parseFloat(val('specular')));
+  gl.uniform1f(uni('globeSize'), parseFloat(val('globeSize')));
+  gl.uniform1f(uni('cloudSpeed'), parseFloat(val('cloudSpeed')));
+  gl.uniform1i(uni('style'), currentStyle);
+
+  gl.uniform1i(uni('showClouds'), checked('clouds') ? 1 : 0);
+  gl.uniform1i(uni('showAtmos'), checked('atmosphere') ? 1 : 0);
+  gl.uniform1i(uni('showStars'), checked('stars') ? 1 : 0);
+  gl.uniform1i(uni('showNightLights'), checked('nightLights') ? 1 : 0);
+  gl.uniform1i(uni('showGrid'), checked('gridLines') ? 1 : 0);
+  gl.uniform1i(uni('showBump'), checked('bump') ? 1 : 0);
+  gl.uniform1i(uni('showRings'), checked('rings') ? 1 : 0);
+  gl.uniform1i(uni('showOrbits'), checked('orbits') ? 1 : 0);
+  gl.uniform1i(uni('showMarkers'), checked('markers') ? 1 : 0);
+  gl.uniform1i(uni('showParticles'), checked('particles') ? 1 : 0);
+
+  drawQuad();
+}
+
+render();
+</script>
+</body>
+</html>
